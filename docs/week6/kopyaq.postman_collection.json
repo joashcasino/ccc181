@@ -1,0 +1,903 @@
+{
+  "info": {
+    "name": "KopyaQ API",
+    "description": "Tests for the KopyaQ REST API (Week 6). Run it top to bottom with the Collection Runner on a freshly seeded database. See docs/api.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// A new email on every run, so Join the queue works more than once",
+          "if (!pm.collectionVariables.get(\"run_id\") || pm.info.iteration === 0 && pm.info.requestName === \"List services\") {",
+          "  pm.collectionVariables.set(\"run_id\", Date.now());",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:5000"
+    },
+    {
+      "key": "run_id",
+      "value": ""
+    },
+    {
+      "key": "service_id",
+      "value": ""
+    },
+    {
+      "key": "ticket_id",
+      "value": ""
+    },
+    {
+      "key": "called_id",
+      "value": ""
+    },
+    {
+      "key": "paper_size_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "List services",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/services"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"returns active services, A to Z\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.be.an(\"array\").that.is.not.empty;",
+              "  const names = body.map(s => s.name);",
+              "  pm.expect(names).to.eql([...names].sort());",
+              "  pm.expect(body[0]).to.have.all.keys(\"id\", \"name\", \"minutes_per_page\");",
+              "  const photocopy = body.find(s => s.name === \"Photocopy\") || body[0];",
+              "  pm.collectionVariables.set(\"service_id\", photocopy.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join the queue",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Kyla\",\n  \"email\": \"kyla.{{run_id}}@g.msuiit.edu.ph\",\n  \"service_id\": {{service_id}},\n  \"pages\": 25,\n  \"is_rush\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"returns a waiting ticket with its place in line\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.have.all.keys([\"id\", \"name\", \"status\", \"service_id\", \"service\", \"pages\", \"is_rush\", \"position\", \"in_line\", \"created_at\", \"called_at\"]);",
+              "  pm.expect(body.status).to.eql(\"waiting\");",
+              "  pm.expect(body.service_id).to.eql(Number(pm.collectionVariables.get(\"service_id\")));",
+              "  pm.expect(body.position).to.be.at.least(1);",
+              "  pm.expect(body.position).to.be.at.most(body.in_line);",
+              "  pm.expect(body).to.not.have.property(\"email\");",
+              "  pm.collectionVariables.set(\"ticket_id\", body.id);",
+              "});",
+              "pm.test(\"has a Location header\", () => {",
+              "  pm.response.to.have.header(\"Location\");",
+              "  pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/v1/tickets/\" + pm.response.json().id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join the queue twice (409)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Kyla\",\n  \"email\": \"kyla.{{run_id}}@g.msuiit.edu.ph\",\n  \"service_id\": {{service_id}},\n  \"pages\": 4\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "The same email already has an active ticket for this service (uq_tickets_one_active)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(409);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join with bad values (422)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"  \",\n  \"email\": \"kyla-at-msuiit\",\n  \"service_id\": 99999,\n  \"pages\": 0,\n  \"is_rush\": \"yes\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(422);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});",
+              "pm.test(\"names every bad field\", () => {",
+              "  const errors = pm.response.json().errors;",
+              "  pm.expect(errors).to.have.all.keys(\"name\", \"email\", \"service_id\", \"pages\", \"is_rush\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join with a body that is not JSON (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets",
+        "body": {
+          "mode": "raw",
+          "raw": "name=Kyla&pages=25",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(400);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get one ticket",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"is the ticket we created\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.id).to.eql(Number(pm.collectionVariables.get(\"ticket_id\")));",
+              "  pm.expect(body.status).to.eql(\"waiting\");",
+              "  pm.expect(body.position).to.be.a(\"number\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get a ticket that does not exist (404)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets/999999"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List waiting tickets for the service",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets?status=waiting&service_id={{service_id}}&limit=100"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"is a page of tickets in queue order\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.have.all.keys(\"items\", \"total\", \"limit\", \"offset\");",
+              "  pm.expect(body.limit).to.eql(100);",
+              "  const ids = body.items.map(t => t.id);",
+              "  pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"ticket_id\")));",
+              "  body.items.forEach((t, i) => pm.expect(t.position).to.eql(i + 1));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List tickets with an unknown status (400)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets?status=nope"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(400);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List tickets caps the limit at 100",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets?status=served&limit=5000"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"limit is capped\", () => pm.expect(pm.response.json().limit).to.eql(100));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call next for the service",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/services/{{service_id}}/call-next",
+        "description": "Run on a freshly seeded database: then the ticket we created is the oldest one waiting."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"calls the oldest waiting ticket for that service\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(\"called\");",
+              "  pm.expect(body.service_id).to.eql(Number(pm.collectionVariables.get(\"service_id\")));",
+              "  pm.expect(body.called_at).to.be.a(\"string\");",
+              "  pm.collectionVariables.set(\"called_id\", body.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call next while someone is at the counter (409)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/services/{{service_id}}/call-next"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(409);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});",
+              "pm.test(\"says the counter is busy\", () => pm.expect(pm.response.json().title).to.include(\"counter\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call next for a service that does not exist (404)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/services/999999/call-next"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Serve the called ticket",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/{{called_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"is served\", () => pm.expect(pm.response.json().status).to.eql(\"served\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Serve our ticket (if call next picked someone else)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"is served now, or was already served\", () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));",
+              "pm.test(\"ends served\", () => {",
+              "  if (pm.response.code === 200) pm.expect(pm.response.json().status).to.eql(\"served\");",
+              "  else pm.expect(pm.response.json().title).to.eql(\"Cannot go from served to served.\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Put a served ticket back in line (409)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"waiting\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(409);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});",
+              "pm.test(\"names both statuses\", () => pm.expect(pm.response.json().title).to.eql(\"Cannot go from served to waiting.\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Change to an unknown status (422)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"printing\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(422);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});",
+              "pm.test(\"names the status field\", () => pm.expect(pm.response.json().errors).to.have.property(\"status\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Change a ticket that does not exist (404)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/999999",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wrong method on a ticket (405)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 405\", () => pm.response.to.have.status(405));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(405);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete the ticket",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 204\", () => pm.response.to.have.status(204));",
+              "pm.test(\"has an empty body\", () => pm.expect(pm.response.text()).to.eql(\"\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete it again (404)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/v1/tickets/{{ticket_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List paper sizes",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/paper-sizes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"lists Short, Long and A4 with their stock\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.map(p => p.name)).to.include.members([\"Short\", \"Long\", \"A4\"]);",
+              "  body.forEach(p => pm.expect(p.in_stock).to.be.a(\"boolean\"));",
+              "  const a4 = body.find(p => p.name === \"A4\");",
+              "  pm.collectionVariables.set(\"paper_size_id\", a4.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark A4 out of stock",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/paper-sizes/{{paper_size_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"in_stock\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"is out of stock\", () => pm.expect(pm.response.json().in_stock).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark a paper size with a bad value (422)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/paper-sizes/{{paper_size_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"in_stock\": \"no\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(422);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});",
+              "pm.test(\"names the in_stock field\", () => pm.expect(pm.response.json().errors).to.have.property(\"in_stock\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark a paper size that does not exist (404)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/paper-sizes/999999",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"in_stock\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark A4 back in stock",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/paper-sizes/{{paper_size_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"in_stock\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"is in stock\", () => pm.expect(pm.response.json().in_stock).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A path that does not exist (404)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/printers"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"error is JSON in the one error format\", () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql(404);",
+              "  pm.expect(body.title).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
