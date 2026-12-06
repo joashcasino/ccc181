@@ -11,9 +11,9 @@
 | ID | Requirement | Priority | Stores data? | Status |
 |---|---|---|---|---|
 | FR-01 | A customer can join the queue for a service by entering their name and email and choosing a service. | Must | **Yes** | Built (Week 3) |
-| FR-02 | A customer can see their ticket number, status, and how many people are ahead of them, and the page updates by itself. | Must | **Yes** | Built (Week 3) |
+| FR-02 | A customer can see their ticket number, status, and how many people are ahead of them, and the page updates by itself. | Must | **Yes** | Built (Week 3), position in line Built (Week 6) |
 | FR-03 ★ | A customer can enter the number of pages (1 to 1000) and mark the job as rush when joining. | Must | **Yes** | Built (Week 3) |
-| FR-04 | A staff member can call the next waiting customer, and mark a called ticket as served or no-show. | Must | **Yes** | Built (Week 3) |
+| FR-04 | A staff member can call the next waiting customer, and mark a called ticket as served or no-show. | Must | **Yes** | Built (Week 3), safe Call next Built (Week 6) |
 | FR-05 | A staff member can filter the dashboard by service. | Should | No | Built (Week 3) |
 | FR-06 ★ | A staff member can see the estimated minutes of work waiting, computed from each ticket's pages and each service's minutes per page. | Should | **Yes** | Built (Week 3) |
 | FR-07 | A customer can leave the queue before being served. | Must | **Yes** | Built (Week 3) |
@@ -23,12 +23,13 @@
 | FR-11 | A staff member can delete a ticket that was created by mistake, after confirming. | Should | **Yes** | Built (Week 4) |
 | FR-12 ★ | A staff member can mark a job as ready for pickup, and the customer sees "Ready for pickup" on My place. | Should | **Yes** | Later |
 | FR-13 ★ | A customer can choose the paper size (Short, Long or A4) when joining. | Could | **Yes** | Later |
-| FR-14 | A staff member can see how many customers left before being served, per service, per day. | Should | **Yes** | Later |
+| FR-14 | A staff member can see how many customers left before being served, per service, per day. | Should | **Yes** | Built (Week 6) |
 | FR-15 | A customer can switch the page to a larger text size. | Could | No | Later |
-| FR-16 ★ | A staff member can mark each paper size (Short, Long, A4) as in stock or out of stock, and a customer can see which sizes are available before joining. | Should | **Yes** | Later |
+| FR-16 ★ | A staff member can mark each paper size (Short, Long, A4) as in stock or out of stock, and a customer can see which sizes are available before joining. | Should | **Yes** | Built (Week 6) |
 | FR-17 | Only a signed-in staff member can open the staff dashboard and change tickets or services. | Must | **Yes** | Later (Week 11) |
+| FR-18 | A staff member can see the busiest hours of the day for each service over the last 30 days, so she knows when to ask a helper to watch the counter. | Should | No | Built (Week 6) |
 
-FR-01 to FR-07 keep the IDs used in the Week 3 personas and report.
+FR-01 to FR-07 keep the IDs used in the Week 3 personas and report. FR-18 was added in Week 6 from the report Ate Joy wants (Week 4 reflection).
 
 ## Non-functional requirements
 
