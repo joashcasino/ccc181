@@ -15,7 +15,7 @@ from flask_migrate import Migrate
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from models import Service, Ticket, User, db
+from models import PaperSize, Service, Ticket, User, db
 from queries import (busiest_hours, call_next as call_next_ticket, call_ticket, daily_summary,
                      left_by_service, queue_position, services_today, waiting_list)
 
@@ -29,6 +29,10 @@ app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 db.init_app(app)
 migrate = Migrate(app, db)
 
+from api import api  # noqa: E402  the REST API blueprint, /api/v1 (Week 6)
+
+app.register_blueprint(api)
+
 PH_TIME = timezone(timedelta(hours=8))
 
 @app.template_filter("local")
@@ -38,6 +42,8 @@ def local_time(value):
         return ""
     return value.astimezone(PH_TIME).strftime("%b %d, %I:%M %p")
 
+
+SEED_PAPER_SIZES = ["Short", "Long", "A4"]
 
 SEED_SERVICES = [
     ("Print (black and white)", "0.2"),
@@ -56,12 +62,22 @@ def seed():
         if exists is None:
             db.session.add(Service(name=name, minutes_per_page=Decimal(minutes)))
             added += 1
+    for name in SEED_PAPER_SIZES:
+        if db.session.scalar(db.select(PaperSize).filter_by(name=name)) is None:
+            db.session.add(PaperSize(name=name))
+            added += 1
     db.session.commit()
-    print(f"Seed done: {added} added, {len(SEED_SERVICES) - added} already there.")
+    total = len(SEED_SERVICES) + len(SEED_PAPER_SIZES)
+    print(f"Seed done: {added} added, {total - added} already there.")
 
 def all_services():
     """Every service, A to Z. Used by the join form and the staff pages."""
     return db.session.scalars(db.select(Service).order_by(Service.name)).all()
+
+
+def paper_sizes():
+    """Short, Long and A4, in a fixed order (FR-16)."""
+    return db.session.scalars(db.select(PaperSize).order_by(PaperSize.id)).all()
 
 
 def active_services():
@@ -80,7 +96,8 @@ def index():
 
 @app.get("/join")
 def join_form():
-    return render_template("join.html", services=active_services(), form={})
+    return render_template("join.html", services=active_services(), form={},
+                           paper=paper_sizes())
 
 
 @app.post("/join")
@@ -109,7 +126,8 @@ def join():
 
     if errors:
         flash("Please fix the highlighted fields.", "danger")
-        return render_template("join.html", services=active_services(), form=form, errors=errors), 400
+        return render_template("join.html", services=active_services(), form=form, errors=errors,
+                               paper=paper_sizes()), 400
 
     # A returning student reuses her account and gets a new ticket
     user = db.session.scalar(db.select(User).filter_by(email=email))
@@ -124,7 +142,8 @@ def join():
         db.session.rollback()
         flash("You already have a ticket for this service. Check My place instead of joining again.",
               "warning")
-        return render_template("join.html", services=active_services(), form=form, errors={}), 409
+        return render_template("join.html", services=active_services(), form=form, errors={},
+                               paper=paper_sizes()), 409
 
     flash(f"You joined the queue. Your ticket is #{ticket.id}.", "success")
     return redirect(url_for("ticket", ticket_id=ticket.id))
@@ -226,7 +245,17 @@ def staff_reports():
 
 @app.get("/staff/services")
 def services_list():
-    return render_template("services.html", services=all_services())
+    return render_template("services.html", services=all_services(), paper=paper_sizes())
+
+
+@app.post("/staff/paper-sizes/<int:paper_size_id>/toggle")
+def paper_size_toggle(paper_size_id):
+    """FR-16: Ate Joy marks a paper size as in stock or out of stock."""
+    p = db.get_or_404(PaperSize, paper_size_id)
+    p.in_stock = not p.in_stock
+    db.session.commit()
+    flash(f"{p.name} paper is now {'in stock' if p.in_stock else 'out of stock'}.", "success")
+    return redirect(url_for("services_list"))
 
 
 @app.post("/staff/services")

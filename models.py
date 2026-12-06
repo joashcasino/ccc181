@@ -75,3 +75,15 @@ class Ticket(db.Model):
         # Week 6 Part 6: date ranges on the Reports page
         Index("ix_tickets_created_at", "created_at"),
     )
+
+class PaperSize(db.Model):
+    """FR-16: Short, Long and A4 paper, each in stock or out of stock."""
+    __tablename__ = "paper_sizes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(20), unique=True)
+    in_stock: Mapped[bool] = mapped_column(default=True, server_default=true())
+
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) > 0", name="ck_paper_sizes_name_not_blank"),
+    )

@@ -6,6 +6,22 @@
   <div class="col-12 col-md-8 col-lg-6">
     <h1 class="h3 mb-3">Join the queue</h1>
 
+    {% if paper %}
+      {# FR-16: students see which paper sizes are available before joining #}
+      <section class="border rounded p-3 mb-4" aria-labelledby="paper-heading">
+        <h2 id="paper-heading" class="h6 mb-2">Paper today</h2>
+        <ul class="list-inline mb-0">
+          {% for p in paper %}
+            <li class="list-inline-item">
+              {{ p.name }}:
+              <span class="badge {{ 'text-bg-success' if p.in_stock else 'text-bg-secondary' }}">
+                {{ "In stock" if p.in_stock else "Out of stock" }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
     <form method="post" action="{{ url_for('join') }}" novalidate id="join-form">
       <div class="mb-3">
         <label for="name" class="form-label">Your name</label>
