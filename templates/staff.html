@@ -14,13 +14,32 @@
       {{ waiting_count }} waiting · about {{ est_minutes }} min of work
     </p>
   </div>
-  <div class="col-12 col-md-auto">
-    <form method="post" action="{{ url_for('call_next') }}">
-      {% if selected %}<input type="hidden" name="service_id" value="{{ selected }}">{% endif %}
-      <button type="submit" class="btn btn-dark btn-lg w-100 px-5">Call next</button>
-    </form>
-  </div>
+  {% if selected %}
+    <div class="col-12 col-md-auto">
+      <form method="post" action="{{ url_for('call_next') }}">
+        <input type="hidden" name="service_id" value="{{ selected }}">
+        <button type="submit" class="btn btn-dark btn-lg w-100 px-5">Call next</button>
+      </form>
+    </div>
+  {% endif %}
 </div>
+
+{% if not selected %}
+  {# Call next works one service at a time, so with no filter there is one button per service #}
+  <section aria-labelledby="call-heading" class="mb-4">
+    <h2 id="call-heading" class="h6 text-body-secondary">Call next for</h2>
+    <div class="d-flex flex-wrap gap-2">
+      {% for s in services if s.active %}
+        <form method="post" action="{{ url_for('call_next') }}">
+          <input type="hidden" name="service_id" value="{{ s.id }}">
+          <button type="submit" class="btn btn-dark">
+            {{ s.name }}{% if s.name in busy %} <span class="badge text-bg-light ms-1">At counter</span>{% endif %}
+          </button>
+        </form>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
 
 <nav aria-label="Filter by service" class="d-flex flex-wrap gap-2 mb-4">
   <a href="{{ url_for('staff_dashboard') }}"
@@ -53,10 +72,11 @@
           <tr class="{{ 'table-success' if t.status == 'called' else '' }}">
             <th scope="row">{{ t.id }}</th>
             <td>
-              {{ t.user.name }}
+              {{ t.person }}
               {% if t.is_rush %}<span class="badge text-bg-dark ms-1">RUSH</span>{% endif %}
+              {% if t.status == "waiting" and t.waiting_long %}<span class="badge text-bg-danger ms-1">Waiting long</span>{% endif %}
             </td>
-            <td>{{ t.service.name }}</td>
+            <td>{{ t.service }}</td>
             <td>{{ t.pages }}</td>
             <td class="text-nowrap">{{ t.created_at|local }}</td>
             <td><span class="badge {{ badge[t.status][1] }}">{{ badge[t.status][0] }}</span></td>
@@ -75,7 +95,7 @@
               </form>
               <form method="post" class="d-inline"
                     action="{{ url_for('delete_ticket', ticket_id=t.id) }}"
-                    data-confirm="Delete ticket #{{ t.id }} ({{ t.user.name }})? Only do this for a ticket made by mistake. It cannot be undone.">
+                    data-confirm="Delete ticket #{{ t.id }} ({{ t.person }})? Only do this for a ticket made by mistake. It cannot be undone.">
                 {% if selected %}<input type="hidden" name="service_id" value="{{ selected }}">{% endif %}
                 <button type="submit" class="btn btn-sm btn-outline-secondary"
                         aria-label="Delete ticket {{ t.id }}">Delete</button>

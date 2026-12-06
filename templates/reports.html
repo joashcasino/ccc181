@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Reports · KopyaQ{% endblock %}
+
+{% macro hour_label(h) -%}
+  {%- set start = h % 12 or 12 -%}
+  {%- set end = (h + 1) % 12 or 12 -%}
+  {{ start }}–{{ end }} {{ "AM" if (h + 1) < 12 or (h + 1) == 24 else "PM" }}
+{%- endmacro %}
+
+{% block content %}
+<h1 class="h2 mb-1">Reports</h1>
+<p class="text-body-secondary">Dates and hours are in Philippine time.</p>
+
+{% if not days %}
+  <div class="text-center py-5 border rounded">
+    <p class="fs-4 mb-1">No tickets yet.</p>
+    <p class="text-body-secondary mb-0">Reports appear after the first student joins the queue.</p>
+  </div>
+{% else %}
+
+<section class="mb-5" aria-labelledby="today-heading">
+  <h2 id="today-heading" class="h4">Today by service</h2>
+  <div class="table-responsive">
+    <table class="table align-middle caption-top">
+      <caption>Every service, including ones with no tickets today</caption>
+      <thead class="table-light">
+        <tr>
+          <th scope="col">Service</th>
+          <th scope="col" class="text-end">Tickets</th>
+          <th scope="col" class="text-end">Pages</th>
+          <th scope="col" class="text-end">Average wait before called</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in services %}
+          <tr>
+            <th scope="row" class="fw-normal">{{ s.name }}</th>
+            <td class="text-end">{{ s.tickets }}</td>
+            <td class="text-end">{{ s.pages }}</td>
+            <td class="text-end">
+              {% if s.avg_wait is none %}<span aria-label="No one called yet">–</span>
+              {% else %}{{ (s.avg_wait.total_seconds() // 60)|int }} min{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mb-5" aria-labelledby="hours-heading">
+  <h2 id="hours-heading" class="h4">Busiest hours, last 30 days</h2>
+  <p class="text-body-secondary">The top 3 hours for each service, so Ate Joy knows when to ask a helper to watch the counter.</p>
+  <div class="table-responsive">
+    <table class="table align-middle caption-top">
+      <caption>Tickets that joined in each hour, per service</caption>
+      <thead class="table-light">
+        <tr>
+          <th scope="col">Service</th>
+          <th scope="col">Hour</th>
+          <th scope="col" class="text-end">Tickets</th>
+          <th scope="col" class="text-end">Pages</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in hours %}
+          <tr>
+            <th scope="row" class="fw-normal">{{ h.service }}</th>
+            <td>{{ hour_label(h.hour) }}</td>
+            <td class="text-end">{{ h.tickets }}</td>
+            <td class="text-end">{{ h.pages }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="text-body-secondary">No tickets in the last 30 days.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mb-5" aria-labelledby="days-heading">
+  <h2 id="days-heading" class="h4">Last 7 days</h2>
+  <div class="table-responsive">
+    <table class="table align-middle caption-top">
+      <caption>Tickets per day, newest first</caption>
+      <thead class="table-light">
+        <tr>
+          <th scope="col">Day</th>
+          <th scope="col" class="text-end">Joined</th>
+          <th scope="col" class="text-end">Served</th>
+          <th scope="col" class="text-end">No-show</th>
+          <th scope="col" class="text-end">Left</th>
+          <th scope="col" class="text-end">Served %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in days %}
+          <tr>
+            <th scope="row" class="fw-normal text-nowrap">{{ d.day.strftime("%a, %b %d") }}</th>
+            <td class="text-end">{{ d.joined }}</td>
+            <td class="text-end">{{ d.served }}</td>
+            <td class="text-end">{{ d.no_show }}</td>
+            <td class="text-end">{{ d.left_queue }}</td>
+            <td class="text-end">{{ d.served_pct }}%</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="left-heading">
+  <h2 id="left-heading" class="h4">Who left before being served</h2>
+  <div class="table-responsive">
+    <table class="table align-middle caption-top">
+      <caption>Per service, per day, last 7 days (FR-14)</caption>
+      <thead class="table-light">
+        <tr>
+          <th scope="col">Day</th>
+          <th scope="col">Service</th>
+          <th scope="col" class="text-end">Left</th>
+          <th scope="col" class="text-end">Joined</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in left %}
+          <tr>
+            <th scope="row" class="fw-normal text-nowrap">{{ r.day.strftime("%a, %b %d") }}</th>
+            <td>{{ r.service }}</td>
+            <td class="text-end">{{ r.left_queue }}</td>
+            <td class="text-end">{{ r.joined }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="text-body-secondary">No one left the queue in the last 7 days.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -25,12 +25,10 @@
               It's your turn. Go to the counter.
             {% elif ticket.status != "waiting" %}
               You are no longer in the line.
-            {% elif ahead == 0 %}
+            {% elif position == 1 %}
               You're next!
-            {% elif ahead == 1 %}
-              1 person ahead of you
             {% else %}
-              {{ ahead }} people ahead of you
+              You are number {{ position }} of {{ in_line }} in line
             {% endif %}
           </p>
           <p class="mb-0">
@@ -71,12 +69,11 @@
   const BADGES = JSON.parse('{{ badge|tojson }}');
   const startStatus = "{{ ticket.status }}";
 
-  function aheadText(status, ahead) {
+  function positionText(status, position, inLine) {
     if (status === "called") return "It's your turn. Go to the counter.";
     if (status !== "waiting") return "You are no longer in the line.";
-    if (ahead === 0) return "You're next!";
-    if (ahead === 1) return "1 person ahead of you";
-    return `${ahead} people ahead of you`;
+    if (position === 1) return "You're next!";
+    return `You are number ${position} of ${inLine} in line`;
   }
 
   async function refreshStatus() {
@@ -96,7 +93,8 @@
       const badgeEl = document.getElementById("status-badge");
       badgeEl.textContent = label;
       badgeEl.className = `badge fs-6 ${cls}`;
-      document.getElementById("ahead-text").textContent = aheadText(data.status, data.ahead);
+      document.getElementById("ahead-text").textContent =
+        positionText(data.status, data.position, data.in_line);
     } catch (err) {
       console.warn("Could not refresh status", err);
     }

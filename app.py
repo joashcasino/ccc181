@@ -15,7 +15,9 @@ from flask_migrate import Migrate
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from models import Service, Ticket, User, db
+from models import PaperSize, Service, Ticket, User, db
+from queries import (busiest_hours, call_next as call_next_ticket, call_ticket, daily_summary,
+                     left_by_service, queue_position, services_today, waiting_list)
 
 load_dotenv()
 
@@ -27,6 +29,10 @@ app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 db.init_app(app)
 migrate = Migrate(app, db)
 
+from api import api  # noqa: E402  the REST API blueprint, /api/v1 (Week 6)
+
+app.register_blueprint(api)
+
 PH_TIME = timezone(timedelta(hours=8))
 
 @app.template_filter("local")
@@ -36,6 +42,8 @@ def local_time(value):
         return ""
     return value.astimezone(PH_TIME).strftime("%b %d, %I:%M %p")
 
+
+SEED_PAPER_SIZES = ["Short", "Long", "A4"]
 
 SEED_SERVICES = [
     ("Print (black and white)", "0.2"),
@@ -54,12 +62,22 @@ def seed():
         if exists is None:
             db.session.add(Service(name=name, minutes_per_page=Decimal(minutes)))
             added += 1
+    for name in SEED_PAPER_SIZES:
+        if db.session.scalar(db.select(PaperSize).filter_by(name=name)) is None:
+            db.session.add(PaperSize(name=name))
+            added += 1
     db.session.commit()
-    print(f"Seed done: {added} added, {len(SEED_SERVICES) - added} already there.")
+    total = len(SEED_SERVICES) + len(SEED_PAPER_SIZES)
+    print(f"Seed done: {added} added, {total - added} already there.")
 
 def all_services():
     """Every service, A to Z. Used by the join form and the staff pages."""
     return db.session.scalars(db.select(Service).order_by(Service.name)).all()
+
+
+def paper_sizes():
+    """Short, Long and A4, in a fixed order (FR-16)."""
+    return db.session.scalars(db.select(PaperSize).order_by(PaperSize.id)).all()
 
 
 def active_services():
@@ -68,16 +86,6 @@ def active_services():
         db.select(Service).where(Service.active.is_(True)).order_by(Service.name)
     ).all()
 
-
-def people_ahead(t):
-    """How many tickets for the same service are waiting and joined before t."""
-    return db.session.scalar(
-        db.select(func.count(Ticket.id)).where(
-            Ticket.service_id == t.service_id,
-            Ticket.status == "waiting",
-            Ticket.created_at < t.created_at,
-        )
-    )
 
 
 @app.route("/")
@@ -88,7 +96,8 @@ def index():
 
 @app.get("/join")
 def join_form():
-    return render_template("join.html", services=active_services(), form={})
+    return render_template("join.html", services=active_services(), form={},
+                           paper=paper_sizes())
 
 
 @app.post("/join")
@@ -117,7 +126,8 @@ def join():
 
     if errors:
         flash("Please fix the highlighted fields.", "danger")
-        return render_template("join.html", services=active_services(), form=form, errors=errors), 400
+        return render_template("join.html", services=active_services(), form=form, errors=errors,
+                               paper=paper_sizes()), 400
 
     # A returning student reuses her account and gets a new ticket
     user = db.session.scalar(db.select(User).filter_by(email=email))
@@ -132,7 +142,8 @@ def join():
         db.session.rollback()
         flash("You already have a ticket for this service. Check My place instead of joining again.",
               "warning")
-        return render_template("join.html", services=active_services(), form=form, errors={}), 409
+        return render_template("join.html", services=active_services(), form=form, errors={},
+                               paper=paper_sizes()), 409
 
     flash(f"You joined the queue. Your ticket is #{ticket.id}.", "success")
     return redirect(url_for("ticket", ticket_id=ticket.id))
@@ -141,49 +152,34 @@ def join():
 @app.get("/staff")
 def staff_dashboard():
     service_id = request.args.get("service_id", type=int)
-    query = (
-        db.select(Ticket)
-        .where(Ticket.status.in_(["waiting", "called"]))
-        .order_by(Ticket.created_at)
-    )
-    if service_id:
-        query = query.where(Ticket.service_id == service_id)
-    queue = db.session.scalars(query).all()
+    queue = waiting_list(service_id)  # one query joins tickets, users and services
 
     # ★ FR-06: estimated work left, computed from pages and each service's speed, never stored
     waiting = [t for t in queue if t.status == "waiting"]
-    est_minutes = math.ceil(sum(t.pages * t.service.minutes_per_page for t in waiting))
+    est_minutes = math.ceil(sum(t.pages * t.minutes_per_page for t in waiting))
 
     services = all_services()
     names = {s.id: s.name for s in services}
+    busy = {t.service for t in queue if t.status == "called"}
     return render_template("staff.html", queue=queue, services=services, names=names,
                            selected=service_id, waiting_count=len(waiting),
-                           est_minutes=est_minutes)
+                           est_minutes=est_minutes, busy=busy)
 
 
 @app.post("/staff/call-next")
 def call_next():
     service_id = request.form.get("service_id", type=int)
-    # Week 3 usability test: don't call another student for a service while
-    # someone for that service is still at the counter
-    busy = db.select(Ticket.service_id).where(Ticket.status == "called")
-    query = (
-        db.select(Ticket)
-        .where(Ticket.status == "waiting", Ticket.service_id.not_in(busy))
-        .order_by(Ticket.created_at)
-        .limit(1)
-    )
-    if service_id:
-        query = query.where(Ticket.service_id == service_id)
-    t = db.session.scalar(query)
-    if t is None:
-        flash("No one can be called right now. Either no one is waiting, or the person "
-              "already called must be served or marked no-show first.", "warning")
-    else:
-        t.status = "called"
-        t.called_at = func.now()
-        db.session.commit()
+    t, reason = call_next_ticket(service_id) if service_id else (None, "missing")
+    if t is not None:
         flash(f"Called ticket #{t.id} ({t.user.name}).", "info")
+    elif reason == "busy":
+        # Week 3 usability test: one student per service at the counter at a time
+        flash("Someone for that service is still at the counter. Serve them or mark them "
+              "no-show first.", "warning")
+    elif reason == "empty":
+        flash("No one is waiting for that service.", "info")
+    else:
+        flash("Choose a service to call from.", "warning")
     return redirect(url_for("staff_dashboard", service_id=service_id))
 
 ACTIONS = {"call": "called", "serve": "served", "no-show": "no-show"}
@@ -202,10 +198,16 @@ def staff_action(ticket_id, action):
     t = db.get_or_404(Ticket, ticket_id)
     if t.status not in ALLOWED_FROM[action]:
         flash(f"Ticket #{t.id} is already {t.status}.", "warning")
+    elif new_status == "called":
+        # same locks and the same one-at-the-counter rule as Call next (Part 5)
+        called, reason = call_ticket(t.id)
+        if called is None:
+            flash("Someone for that service is still at the counter." if reason == "busy"
+                  else f"Ticket #{t.id} is no longer waiting.", "warning")
+        else:
+            flash(f"Ticket #{t.id} marked called.", "info")
     else:
         t.status = new_status
-        if new_status == "called":
-            t.called_at = func.now()
         db.session.commit()
         flash(f"Ticket #{t.id} marked {new_status}.", "info")
     return redirect(url_for("staff_dashboard",
@@ -235,9 +237,25 @@ def read_service_form(form):
     return name, minutes, None
 
 
+@app.get("/staff/reports")
+def staff_reports():
+    return render_template("reports.html", days=daily_summary(), services=services_today(),
+                           hours=busiest_hours(), left=left_by_service())
+
+
 @app.get("/staff/services")
 def services_list():
-    return render_template("services.html", services=all_services())
+    return render_template("services.html", services=all_services(), paper=paper_sizes())
+
+
+@app.post("/staff/paper-sizes/<int:paper_size_id>/toggle")
+def paper_size_toggle(paper_size_id):
+    """FR-16: Ate Joy marks a paper size as in stock or out of stock."""
+    p = db.get_or_404(PaperSize, paper_size_id)
+    p.in_stock = not p.in_stock
+    db.session.commit()
+    flash(f"{p.name} paper is now {'in stock' if p.in_stock else 'out of stock'}.", "success")
+    return redirect(url_for("services_list"))
 
 
 @app.post("/staff/services")
@@ -294,13 +312,16 @@ def service_delete(service_id):
 @app.get("/queue/<int:ticket_id>")
 def ticket(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    return render_template("ticket.html", ticket=t, service=t.service, ahead=people_ahead(t))
+    position, in_line = queue_position(t.id)
+    return render_template("ticket.html", ticket=t, service=t.service,
+                           position=position, in_line=in_line)
 
 
 @app.get("/queue/<int:ticket_id>/status.json")
 def ticket_status(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    return {"status": t.status, "ahead": people_ahead(t)}
+    position, in_line = queue_position(t.id)
+    return {"status": t.status, "position": position, "in_line": in_line}
 
 
 @app.post("/queue/<int:ticket_id>/leave")
