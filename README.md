@@ -1,6 +1,6 @@
 # KopyaQ
 
-KopyaQ is a queue system for a printing and photocopy shop near MSU-IIT. Students join the line from their phone, see their place and estimated wait, and come back when called, while staff manage the line from a dashboard. The staff pages (/staff and /staff/services) are open to anyone until staff login is added in Week 11 (see #5).
+KopyaQ is a queue system for a printing and photocopy shop near MSU-IIT. Students join the line from their phone, see their place and estimated wait, and come back when called, while staff manage the line from a dashboard. The staff pages (/staff and /staff/services) are open to anyone until staff login is added in Week 11 (see #8).
 
 ## Requirements
 

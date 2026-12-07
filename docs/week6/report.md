@@ -9,8 +9,8 @@
 | **Name** | Joash Casino |
 | **Student ID** | <student ID> |
 | **Section** | <section> |
-| **Date** | <date> |
-| **Pull request** | <link to the Week 6 pull request> |
+| **Date** | December 7, 2026 |
+| **Pull request** | [#13](https://github.com/joashcasino/ccc181/pull/13) |
 
 ## 2. Plan
 
@@ -83,20 +83,23 @@ Details and full output in [`concurrency.md`](concurrency.md).
 
 - **Two terminals with `FOR UPDATE`:** the second terminal waited about 3 seconds for the first to commit, then got the **same** ticket.
 - **With `FOR UPDATE SKIP LOCKED`:** the second terminal did not wait and got the **next** ticket.
+
+![FOR UPDATE: the second terminal waits](screenshots/lock-for-update.png)
+
+![FOR UPDATE SKIP LOCKED: the second terminal gets ticket 2](screenshots/lock-skip-locked.png)
 - **The race in my own setting:** KopyaQ serves one student per service at the counter. With `SKIP LOCKED` alone, 10 simultaneous Call next presses for Photocopy called **three** students to one photocopier. Locking the service row first (`FOR NO KEY UPDATE`) makes Call next for one service run one at a time: the same test now calls one student, and the other nine get "still at the counter". Joining is never blocked by this lock.
 - **Double-tap on Join:** prevented by the partial UNIQUE index `uq_tickets_one_active`; the API answers 409.
 
 ## 6. Performance
 
-Details and full plans in [`performance.md`](performance.md). Measured on 200,000 practice tickets over 90 days, which I deleted afterwards by rebuilding the database from the migrations.
+Details and full plans in [`performance.md`](performance.md). Measured on my own machine (PostgreSQL 17 in Docker) with 180,349 practice tickets over 90 days, which I deleted afterwards by rebuilding the database from the migrations.
 
 | Query | Before | After | What changed |
 | --- | --- | --- | --- |
-| Today by service | 30.787 ms, Parallel Seq Scan | 0.342 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 90 times faster; reads 50 rows instead of 180,000 |
-| Who left, last 7 days | 27.778 ms, Seq Scan | 10.856 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 2.5 times faster |
-| Waiting line for one service | 0.143 ms, Bitmap scan on `uq_tickets_one_active` plus a Filter | 0.151 ms, Bitmap scan on `ix_tickets_waiting`, no Filter | Already fast: my Week 4 partial UNIQUE index was being used |
+| Today by service | 28.683 ms, Parallel Seq Scan | 0.774 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 37 times faster; reads today's 878 rows instead of the whole table |
+| Waiting line for one service | 0.091 ms, Bitmap Index Scan on `uq_tickets_one_active` plus a Filter | 0.071 ms, Bitmap Index Scan on `ix_tickets_waiting`, no Filter | Already fast: my Week 4 partial UNIQUE index was being used |
 
-The indexes are in the migration `add ticket indexes`. To use the `created_at` index, I rewrote *today* as a time range instead of comparing `created_at::date`.
+The indexes are in the migration `add ticket indexes`. To use the `created_at` index, I wrote *today* as a time range instead of comparing `created_at::date`.
 
 ## 7. API
 
@@ -114,20 +117,29 @@ All endpoints are under `/api/v1` in the `api` blueprint ([`api.py`](../../api.p
 | `GET /api/v1/paper-sizes` | List paper sizes and stock | 200 | |
 | `PATCH /api/v1/paper-sizes/{id}` | Mark in stock or out of stock | 200 | 404, 422 |
 
-![A successful POST /api/v1/tickets](screenshots/api-success.png)
+![201 Created from POST /api/v1/tickets](screenshots/api-success.png)
 
-![A 409 from PATCH /api/v1/tickets/{id}](screenshots/api-error.png)
+![409 Conflict from POST /api/v1/tickets: the same email joined the same service twice](screenshots/api-error.png)
 
 ## 8. Tests
 
-The Postman collection [`kopyaq.postman_collection.json`](kopyaq.postman_collection.json) has 27 requests, at least one success and one failure for every endpoint, and 60 tests that check the status code and the response body. It runs as a story (list services, join, read, call next, serve, delete, check the 404) and saves ids in collection variables. Every test passes in the Collection Runner; the text output is in [`test-output.txt`](test-output.txt).
+The Postman collection [`kopyaq.postman_collection.json`](kopyaq.postman_collection.json) has 27 requests, at least one success and one failure for every endpoint, and 60 tests that check the status code and the response body. It runs as a story (list services, join, read, call next, serve, delete, check the 404) and saves ids in collection variables. I ran it with Newman, Postman's command-line Collection Runner (`npx newman run docs/week6/kopyaq.postman_collection.json`), against a freshly seeded database: 27 requests and 60 assertions, 0 failed. The text output is in [`test-output.txt`](test-output.txt).
 
-![Postman Collection Runner](screenshots/postman-runner.png)
+![Newman Collection Runner results: 27 requests, 60 assertions, 0 failed](screenshots/postman-runner.png)
 
 ## 9. Reflection
 
-<Write this yourself: what was hardest for you, and one thing you would change in the API before the Flutter app uses it.>
+**What was hardest.** Writing the queries went quickly because I used Claude to draft them, so the real work for me was running everything on my own machine and understanding why it broke. My first `flask db upgrade` hung with no error. I learned it was waiting for a lock: a psql session I had left inside `BEGIN` was still holding rows in `tickets`, and even closing the terminal did not end that transaction. I had to find it in `pg_stat_activity` and end it. That made Part 5 click for me: a lock lasts until `COMMIT`, not until you stop looking at it. In the two-terminal test I also kept getting confusing results until I noticed I was running both tests in the same session, and a transaction never blocks itself. Other small things also cost time: running `db upgrade` before the database was healthy, Postman converting my collection into its own folder format, and PowerShell garbling Newman's output. The biggest lesson is that a query or test is only finished when I can run it again from a clean database and explain what it does.
+
+**What I would change in the API before the Flutter app.** The ticket list calls `queue_position` once per ticket, which is another N+1 pattern. I would compute every position in one query with the window function, because the Flutter app will poll this endpoint often. I would also make the base URL configurable in the app, since an Android emulator reaches my laptop at `10.0.2.2`, not `127.0.0.1`. Finally, the staff endpoints (call next, serve, delete, paper stock) are open to anyone right now. Before a real app uses them, they need the staff login planned for Week 11 (FR-17).
 
 ## 10. Declaration
 
-<List every AI tool and outside source you used and what you used it for. For example: "I used Claude (Anthropic) to draft the code for queries.py and api.py, the paper sizes feature, the Postman collection and the drafts of the Week 6 documents. I read, ran and tested all of it, and I can explain every query and endpoint." Edit this so it is accurate.>
+I used **Claude (Anthropic)**, an AI assistant, throughout this activity:
+
+- **Code:** Claude drafted `queries.py`, `api.py`, the Reports page, the changes to `app.py`, `models.py` and the templates, the paper sizes feature (FR-16), and the two migrations, starting from the activity's ClinicQ examples and adapting them to KopyaQ. Claude also suggested locking the service row in Call next to keep my Week 3 one-student-at-the-counter rule.
+- **Tests:** Claude wrote the Postman collection and its tests.
+- **Documents:** Claude drafted `plan.md`, `queries.md`, `concurrency.md`, `performance.md`, `docs/api.md`, `demo-plan.md` and this report, including the first draft of this reflection.
+- **Guidance:** Claude walked me step by step through running the app, the two-terminal lock test, the index measurement and the Newman run, and helped me fix the problems I hit along the way.
+
+I ran everything myself on my own machine: the hand check of the reports, the two-terminal lock test, the `EXPLAIN ANALYZE` measurements in `performance.md`, and the Newman run in `test-output.txt` are my own results, and the screenshots are from my computer. I reviewed the code and documents and I am responsible for them. Other sources: the CCC181 Week 5 and Week 6 lecture notes and the Week 6 activity handout.

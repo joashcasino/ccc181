@@ -1,6 +1,6 @@
 # Week 6 plan: queries and API for KopyaQ
 
-Issue: #<issue> · Branch: `feature/week6-api` · Requirements: [docs/requirements.md](../requirements.md) · API docs: [docs/api.md](../api.md)
+Issue: [#12](https://github.com/joashcasino/ccc181/issues/12) · Branch: `feature/week6-api` · Requirements: [docs/requirements.md](../requirements.md) · API docs: [docs/api.md](../api.md)
 
 ## 1a. The questions KopyaQ asks
 

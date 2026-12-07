@@ -1,162 +1,162 @@
 KopyaQ API
 
 → List services
-  GET http://127.0.0.1:5000/api/v1/services [200 OK, 404B, 74ms]
-  ✓  status is 200
-  ✓  returns active services, A to Z
+  GET http://127.0.0.1:5000/api/v1/services [200 OK, 500B, 21ms]
+  √  status is 200
+  √  returns active services, A to Z
 
 → Join the queue
-  POST http://127.0.0.1:5000/api/v1/tickets [201 CREATED, 397B, 19ms]
-  ✓  status is 201
-  ✓  returns a waiting ticket with its place in line
-  ✓  has a Location header
+  POST http://127.0.0.1:5000/api/v1/tickets [201 CREATED, 441B, 15ms]
+  √  status is 201
+  √  returns a waiting ticket with its place in line
+  √  has a Location header
 
 → Join the queue twice (409)
-  POST http://127.0.0.1:5000/api/v1/tickets [409 CONFLICT, 255B, 6ms]
-  ✓  status is 409
-  ✓  error is JSON in the one error format
+  POST http://127.0.0.1:5000/api/v1/tickets [409 CONFLICT, 263B, 9ms]
+  √  status is 409
+  √  error is JSON in the one error format
 
 → Join with bad values (422)
-  POST http://127.0.0.1:5000/api/v1/tickets [422 UNPROCESSABLE ENTITY, 431B, 4ms]
-  ✓  status is 422
-  ✓  error is JSON in the one error format
-  ✓  names every bad field
+  POST http://127.0.0.1:5000/api/v1/tickets [422 UNPROCESSABLE ENTITY, 476B, 7ms]
+  √  status is 422
+  √  error is JSON in the one error format
+  √  names every bad field
 
 → Join with a body that is not JSON (400)
-  POST http://127.0.0.1:5000/api/v1/tickets [400 BAD REQUEST, 228B, 3ms]
-  ✓  status is 400
-  ✓  error is JSON in the one error format
+  POST http://127.0.0.1:5000/api/v1/tickets [400 BAD REQUEST, 236B, 3ms]
+  √  status is 400
+  √  error is JSON in the one error format
 
 → Get one ticket
-  GET http://127.0.0.1:5000/api/v1/tickets/1 [200 OK, 363B, 6ms]
-  ✓  status is 200
-  ✓  is the ticket we created
+  GET http://127.0.0.1:5000/api/v1/tickets/3 [200 OK, 407B, 8ms]
+  √  status is 200
+  √  is the ticket we created
 
 → Get a ticket that does not exist (404)
-  GET http://127.0.0.1:5000/api/v1/tickets/999999 [404 NOT FOUND, 208B, 3ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  GET http://127.0.0.1:5000/api/v1/tickets/999999 [404 NOT FOUND, 216B, 7ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
 → List waiting tickets for the service
-  GET http://127.0.0.1:5000/api/v1/tickets?status=waiting&service_id=3&limit=100 [200 OK, 408B, 13ms]
-  ✓  status is 200
-  ✓  is a page of tickets in queue order
+  GET http://127.0.0.1:5000/api/v1/tickets?status=waiting&service_id=3&limit=100 [200 OK, 525B, 11ms]
+  √  status is 200
+  √  is a page of tickets in queue order
 
 → List tickets with an unknown status (400)
-  GET http://127.0.0.1:5000/api/v1/tickets?status=nope [400 BAD REQUEST, 223B, 3ms]
-  ✓  status is 400
-  ✓  error is JSON in the one error format
+  GET http://127.0.0.1:5000/api/v1/tickets?status=nope [400 BAD REQUEST, 231B, 3ms]
+  √  status is 400
+  √  error is JSON in the one error format
 
 → List tickets caps the limit at 100
-  GET http://127.0.0.1:5000/api/v1/tickets?status=served&limit=5000 [200 OK, 212B, 5ms]
-  ✓  status is 200
-  ✓  limit is capped
+  GET http://127.0.0.1:5000/api/v1/tickets?status=served&limit=5000 [200 OK, 228B, 8ms]
+  √  status is 200
+  √  limit is capped
 
 → Call next for the service
-  POST http://127.0.0.1:5000/api/v1/services/3/call-next [200 OK, 398B, 10ms]
-  ✓  status is 200
-  ✓  calls the oldest waiting ticket for that service
+  POST http://127.0.0.1:5000/api/v1/services/3/call-next [200 OK, 442B, 18ms]
+  √  status is 200
+  √  calls the oldest waiting ticket for that service
 
 → Call next while someone is at the counter (409)
-  POST http://127.0.0.1:5000/api/v1/services/3/call-next [409 CONFLICT, 247B, 4ms]
-  ✓  status is 409
-  ✓  error is JSON in the one error format
-  ✓  says the counter is busy
+  POST http://127.0.0.1:5000/api/v1/services/3/call-next [409 CONFLICT, 255B, 9ms]
+  √  status is 409
+  √  error is JSON in the one error format
+  √  says the counter is busy
 
 → Call next for a service that does not exist (404)
-  POST http://127.0.0.1:5000/api/v1/services/999999/call-next [404 NOT FOUND, 208B, 3ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  POST http://127.0.0.1:5000/api/v1/services/999999/call-next [404 NOT FOUND, 216B, 7ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
 → Serve the called ticket
-  PATCH http://127.0.0.1:5000/api/v1/tickets/1 [200 OK, 398B, 8ms]
-  ✓  status is 200
-  ✓  is served
+  PATCH http://127.0.0.1:5000/api/v1/tickets/3 [200 OK, 442B, 18ms]
+  √  status is 200
+  √  is served
 
 → Serve our ticket (if call next picked someone else)
-  PATCH http://127.0.0.1:5000/api/v1/tickets/1 [409 CONFLICT, 230B, 3ms]
-  ✓  is served now, or was already served
-  ✓  ends served
+  PATCH http://127.0.0.1:5000/api/v1/tickets/3 [409 CONFLICT, 238B, 7ms]
+  √  is served now, or was already served
+  √  ends served
 
 → Put a served ticket back in line (409)
-  PATCH http://127.0.0.1:5000/api/v1/tickets/1 [409 CONFLICT, 231B, 3ms]
-  ✓  status is 409
-  ✓  error is JSON in the one error format
-  ✓  names both statuses
+  PATCH http://127.0.0.1:5000/api/v1/tickets/3 [409 CONFLICT, 239B, 6ms]
+  √  status is 409
+  √  error is JSON in the one error format
+  √  names both statuses
 
 → Change to an unknown status (422)
-  PATCH http://127.0.0.1:5000/api/v1/tickets/1 [422 UNPROCESSABLE ENTITY, 315B, 3ms]
-  ✓  status is 422
-  ✓  error is JSON in the one error format
-  ✓  names the status field
+  PATCH http://127.0.0.1:5000/api/v1/tickets/3 [422 UNPROCESSABLE ENTITY, 336B, 5ms]
+  √  status is 422
+  √  error is JSON in the one error format
+  √  names the status field
 
 → Change a ticket that does not exist (404)
-  PATCH http://127.0.0.1:5000/api/v1/tickets/999999 [404 NOT FOUND, 208B, 3ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  PATCH http://127.0.0.1:5000/api/v1/tickets/999999 [404 NOT FOUND, 216B, 7ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
 → Wrong method on a ticket (405)
-  PUT http://127.0.0.1:5000/api/v1/tickets/1 [405 METHOD NOT ALLOWED, 226B, 2ms]
-  ✓  status is 405
-  ✓  error is JSON in the one error format
+  PUT http://127.0.0.1:5000/api/v1/tickets/3 [405 METHOD NOT ALLOWED, 234B, 4ms]
+  √  status is 405
+  √  error is JSON in the one error format
 
 → Delete the ticket
-  DELETE http://127.0.0.1:5000/api/v1/tickets/1 [204 NO CONTENT, 162B, 5ms]
-  ✓  status is 204
-  ✓  has an empty body
+  DELETE http://127.0.0.1:5000/api/v1/tickets/3 [204 NO CONTENT, 161B, 9ms]
+  √  status is 204
+  √  has an empty body
 
 → Delete it again (404)
-  DELETE http://127.0.0.1:5000/api/v1/tickets/1 [404 NOT FOUND, 208B, 2ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  DELETE http://127.0.0.1:5000/api/v1/tickets/3 [404 NOT FOUND, 216B, 6ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
 → List paper sizes
-  GET http://127.0.0.1:5000/api/v1/paper-sizes [200 OK, 285B, 4ms]
-  ✓  status is 200
-  ✓  lists Short, Long and A4 with their stock
+  GET http://127.0.0.1:5000/api/v1/paper-sizes [200 OK, 357B, 5ms]
+  √  status is 200
+  √  lists Short, Long and A4 with their stock
 
 → Mark A4 out of stock
-  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [200 OK, 204B, 6ms]
-  ✓  status is 200
-  ✓  is out of stock
+  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [200 OK, 216B, 11ms]
+  √  status is 200
+  √  is out of stock
 
 → Mark a paper size with a bad value (422)
-  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [422 UNPROCESSABLE ENTITY, 274B, 5ms]
-  ✓  status is 422
-  ✓  error is JSON in the one error format
-  ✓  names the in_stock field
+  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [422 UNPROCESSABLE ENTITY, 296B, 5ms]
+  √  status is 422
+  √  error is JSON in the one error format
+  √  names the in_stock field
 
 → Mark a paper size that does not exist (404)
-  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/999999 [404 NOT FOUND, 208B, 6ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/999999 [404 NOT FOUND, 216B, 6ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
 → Mark A4 back in stock
-  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [200 OK, 203B, 7ms]
-  ✓  status is 200
-  ✓  is in stock
+  PATCH http://127.0.0.1:5000/api/v1/paper-sizes/3 [200 OK, 215B, 13ms]
+  √  status is 200
+  √  is in stock
 
 → A path that does not exist (404)
-  GET http://127.0.0.1:5000/api/v1/printers [404 NOT FOUND, 208B, 2ms]
-  ✓  status is 404
-  ✓  error is JSON in the one error format
+  GET http://127.0.0.1:5000/api/v1/printers [404 NOT FOUND, 216B, 3ms]
+  √  status is 404
+  √  error is JSON in the one error format
 
-┌─────────────────────────┬──────────────────┬─────────────────┐
-│                         │         executed │          failed │
-├─────────────────────────┼──────────────────┼─────────────────┤
-│              iterations │                1 │               0 │
-├─────────────────────────┼──────────────────┼─────────────────┤
-│                requests │               27 │               0 │
-├─────────────────────────┼──────────────────┼─────────────────┤
-│            test-scripts │               27 │               0 │
-├─────────────────────────┼──────────────────┼─────────────────┤
-│      prerequest-scripts │               27 │               0 │
-├─────────────────────────┼──────────────────┼─────────────────┤
-│              assertions │               60 │               0 │
-├─────────────────────────┴──────────────────┴─────────────────┤
-│ total run duration: 573ms                                    │
-├──────────────────────────────────────────────────────────────┤
-│ total data received: 2.67kB (approx)                         │
-├──────────────────────────────────────────────────────────────┤
-│ average response time: 7ms [min: 2ms, max: 74ms, s.d.: 13ms] │
-└──────────────────────────────────────────────────────────────┘
+┌─────────────────────────┬─────────────────┬─────────────────┐
+│                         │        executed │          failed │
+├─────────────────────────┼─────────────────┼─────────────────┤
+│              iterations │               1 │               0 │
+├─────────────────────────┼─────────────────┼─────────────────┤
+│                requests │              27 │               0 │
+├─────────────────────────┼─────────────────┼─────────────────┤
+│            test-scripts │              27 │               0 │
+├─────────────────────────┼─────────────────┼─────────────────┤
+│      prerequest-scripts │              27 │               0 │
+├─────────────────────────┼─────────────────┼─────────────────┤
+│              assertions │              60 │               0 │
+├─────────────────────────┴─────────────────┴─────────────────┤
+│ total run duration: 2.4s                                    │
+├─────────────────────────────────────────────────────────────┤
+│ total data received: 3.39kB (approx)                        │
+├─────────────────────────────────────────────────────────────┤
+│ average response time: 8ms [min: 3ms, max: 21ms, s.d.: 4ms] │
+└─────────────────────────────────────────────────────────────┘
