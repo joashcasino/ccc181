@@ -6,6 +6,21 @@ In Week 4, Call next read the oldest waiting ticket, then updated it. If two sta
 
 ## 2. The two-terminal test
 
+### On my own machine (Docker, PostgreSQL 17)
+
+I ran the test by hand in two VS Code terminals, both in `docker compose exec db psql -U kopyaq`. Photocopy is service 3, and tickets 1, 2 and 3 were waiting for it.
+
+**`FOR UPDATE`:** the right terminal locked ticket 1. The left terminal ran the same query and is still waiting at `BEGIN`, with no result, until the right one commits.
+
+![FOR UPDATE: the second terminal waits](screenshots/lock-for-update.png)
+
+**`FOR UPDATE SKIP LOCKED`:** the right terminal locked ticket 1. The left terminal did not wait: it skipped ticket 1 and got ticket 2 at once.
+
+![FOR UPDATE SKIP LOCKED: the second terminal gets the next ticket](screenshots/lock-skip-locked.png)
+
+### Timed run
+
+
 I opened `psql` twice (`docker compose exec db psql -U kopyaq`). The Photocopy service has id 3, and tickets 2, 3 and 8 were waiting for it. Each terminal ran the same transaction. I started Terminal 2 about one second after Terminal 1, and kept Terminal 1's transaction open for a few seconds before `COMMIT` (`SELECT pg_sleep(4);` stands in for me waiting before typing `COMMIT;`). `\timing` shows how long each statement took. I ran each session with `psql -e`, which echoes every statement above its result.
 
 ### With `FOR UPDATE`

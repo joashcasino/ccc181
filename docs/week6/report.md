@@ -83,20 +83,23 @@ Details and full output in [`concurrency.md`](concurrency.md).
 
 - **Two terminals with `FOR UPDATE`:** the second terminal waited about 3 seconds for the first to commit, then got the **same** ticket.
 - **With `FOR UPDATE SKIP LOCKED`:** the second terminal did not wait and got the **next** ticket.
+
+![FOR UPDATE: the second terminal waits](screenshots/lock-for-update.png)
+
+![FOR UPDATE SKIP LOCKED: the second terminal gets ticket 2](screenshots/lock-skip-locked.png)
 - **The race in my own setting:** KopyaQ serves one student per service at the counter. With `SKIP LOCKED` alone, 10 simultaneous Call next presses for Photocopy called **three** students to one photocopier. Locking the service row first (`FOR NO KEY UPDATE`) makes Call next for one service run one at a time: the same test now calls one student, and the other nine get "still at the counter". Joining is never blocked by this lock.
 - **Double-tap on Join:** prevented by the partial UNIQUE index `uq_tickets_one_active`; the API answers 409.
 
 ## 6. Performance
 
-Details and full plans in [`performance.md`](performance.md). Measured on 200,000 practice tickets over 90 days, which I deleted afterwards by rebuilding the database from the migrations.
+Details and full plans in [`performance.md`](performance.md). Measured on my own machine (PostgreSQL 17 in Docker) with 180,349 practice tickets over 90 days, which I deleted afterwards by rebuilding the database from the migrations.
 
 | Query | Before | After | What changed |
 | --- | --- | --- | --- |
-| Today by service | 30.787 ms, Parallel Seq Scan | 0.342 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 90 times faster; reads 50 rows instead of 180,000 |
-| Who left, last 7 days | 27.778 ms, Seq Scan | 10.856 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 2.5 times faster |
-| Waiting line for one service | 0.143 ms, Bitmap scan on `uq_tickets_one_active` plus a Filter | 0.151 ms, Bitmap scan on `ix_tickets_waiting`, no Filter | Already fast: my Week 4 partial UNIQUE index was being used |
+| Today by service | 28.683 ms, Parallel Seq Scan | 0.774 ms, Bitmap Index Scan on `ix_tickets_created_at` | About 37 times faster; reads today's 878 rows instead of the whole table |
+| Waiting line for one service | 0.091 ms, Bitmap Index Scan on `uq_tickets_one_active` plus a Filter | 0.071 ms, Bitmap Index Scan on `ix_tickets_waiting`, no Filter | Already fast: my Week 4 partial UNIQUE index was being used |
 
-The indexes are in the migration `add ticket indexes`. To use the `created_at` index, I rewrote *today* as a time range instead of comparing `created_at::date`.
+The indexes are in the migration `add ticket indexes`. To use the `created_at` index, I wrote *today* as a time range instead of comparing `created_at::date`.
 
 ## 7. API
 
@@ -114,15 +117,15 @@ All endpoints are under `/api/v1` in the `api` blueprint ([`api.py`](../../api.p
 | `GET /api/v1/paper-sizes` | List paper sizes and stock | 200 | |
 | `PATCH /api/v1/paper-sizes/{id}` | Mark in stock or out of stock | 200 | 404, 422 |
 
-![A successful POST /api/v1/tickets](screenshots/api-success.png)
+![201 Created from POST /api/v1/tickets](screenshots/api-success.png)
 
-![A 409 from PATCH /api/v1/tickets/{id}](screenshots/api-error.png)
+![409 Conflict from POST /api/v1/tickets: the same email joined the same service twice](screenshots/api-error.png)
 
 ## 8. Tests
 
-The Postman collection [`kopyaq.postman_collection.json`](kopyaq.postman_collection.json) has 27 requests, at least one success and one failure for every endpoint, and 60 tests that check the status code and the response body. It runs as a story (list services, join, read, call next, serve, delete, check the 404) and saves ids in collection variables. Every test passes in the Collection Runner; the text output is in [`test-output.txt`](test-output.txt).
+The Postman collection [`kopyaq.postman_collection.json`](kopyaq.postman_collection.json) has 27 requests, at least one success and one failure for every endpoint, and 60 tests that check the status code and the response body. It runs as a story (list services, join, read, call next, serve, delete, check the 404) and saves ids in collection variables. I ran it with Newman, Postman's command-line Collection Runner (`npx newman run docs/week6/kopyaq.postman_collection.json`), against a freshly seeded database: 27 requests and 60 assertions, 0 failed. The text output is in [`test-output.txt`](test-output.txt).
 
-![Postman Collection Runner](screenshots/postman-runner.png)
+![Newman Collection Runner results: 27 requests, 60 assertions, 0 failed](screenshots/postman-runner.png)
 
 ## 9. Reflection
 

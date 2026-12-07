@@ -1,21 +1,21 @@
 # Week 6 performance: KopyaQ
 
+Measured on my own machine: PostgreSQL 17 in Docker (`docker compose exec db psql -U kopyaq`).
+
 ## 1. Realistic data
 
-In my **development** database only, I ran the Part 6a script: 50 test users and 200,000 tickets spread over 90 days across the four services, with `pages` from 1 to 50 (a NOT NULL column in KopyaQ). Then `ANALYZE tickets;`.
+In my **development** database only, I went back to the migration before the indexes (`flask --app app db downgrade 3676f85c20fd`), then ran the Part 6a script: 50 test users and 200,000 tickets spread over 90 days across the four services. KopyaQ needs two changes to the handout's script:
 
-One KopyaQ difference: the partial UNIQUE index `uq_tickets_one_active` allows only one waiting or called ticket per student per service. With 50 users and 4 services that is at most 200 active tickets, so I added `ON CONFLICT DO NOTHING` to the insert, and the database simply skipped the duplicates:
+- `pages` is NOT NULL in KopyaQ, so the insert gives each ticket 1 to 50 pages.
+- The partial UNIQUE index `uq_tickets_one_active` allows only one waiting or called ticket per student per service (Week 4). With 50 test users and 4 services, most random "waiting" rows would break it, so I added `ON CONFLICT DO NOTHING` and PostgreSQL skipped them.
 
 ```
- status  | count
----------+--------
- served  | 119949
- left    |  40102
- no-show |  20022
- waiting |    236
+INSERT 0 50
+INSERT 0 180349
+ANALYZE
 ```
 
-That is realistic for a print shop: a long history, and a short line.
+180,349 tickets went in; the other 19,651 were the duplicates the unique index rejected. That is realistic for a print shop: a long history, and a short line.
 
 ## 2. The indexes
 
@@ -40,177 +40,134 @@ def upgrade():
 
 ## 3. Before and after
 
-I ran each query with `EXPLAIN ANALYZE`, before the migration and again after `flask --app app db upgrade` and `ANALYZE tickets;`.
+I ran each query with `EXPLAIN ANALYZE` before the indexes, then again after `flask --app app db upgrade` and `ANALYZE tickets;`.
 
 ### Query 1: the waiting line for one service (Call next, position in line)
+
+```sql
+EXPLAIN ANALYZE SELECT id FROM tickets
+WHERE service_id = 2 AND status = 'waiting' ORDER BY created_at, id;
+```
 
 **Before**
 
 ```
-EXPLAIN ANALYZE SELECT id FROM tickets WHERE service_id = 2 AND status = 'waiting' ORDER BY created_at, id;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=208.47..208.62 rows=59 width=12) (actual time=0.110..0.112 rows=59 loops=1)
+ Sort  (cost=195.79..195.93 rows=55 width=12) (actual time=0.074..0.076 rows=55 loops=1)
    Sort Key: created_at, id
-   Sort Method: quicksort  Memory: 27kB
-   ->  Bitmap Heap Scan on tickets  (cost=9.91..206.73 rows=59 width=12) (actual time=0.018..0.080 rows=59 loops=1)
+   Sort Method: quicksort  Memory: 26kB
+   ->  Bitmap Heap Scan on tickets  (cost=9.78..194.20 rows=55 width=12) (actual time=0.019..0.046 rows=55 loops=1)
          Recheck Cond: ((service_id = 2) AND ((status)::text = ANY ('{waiting,called}'::text[])))
          Filter: ((status)::text = 'waiting'::text)
-         Heap Blocks: exact=31
-         ->  Bitmap Index Scan on uq_tickets_one_active  (cost=0.00..9.90 rows=59 width=0) (actual time=0.009..0.009 rows=59 loops=1)
+         Heap Blocks: exact=30
+         ->  Bitmap Index Scan on uq_tickets_one_active  (cost=0.00..9.76 rows=55 width=0) (actual time=0.010..0.010 rows=55 loops=1)
                Index Cond: (service_id = 2)
- Planning Time: 0.417 ms
- Execution Time: 0.143 ms
+ Planning Time: 0.203 ms
+ Execution Time: 0.091 ms
 (11 rows)
 ```
 
 **After**
 
 ```
-EXPLAIN ANALYZE SELECT id FROM tickets WHERE service_id = 2 AND status = 'waiting' ORDER BY created_at, id;
-                                                            QUERY PLAN                                                             
------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=181.01..181.14 rows=51 width=12) (actual time=0.116..0.119 rows=59 loops=1)
+ Sort  (cost=181.01..181.14 rows=51 width=12) (actual time=0.056..0.058 rows=55 loops=1)
    Sort Key: created_at, id
-   Sort Method: quicksort  Memory: 27kB
-   ->  Bitmap Heap Scan on tickets  (cost=4.54..179.57 rows=51 width=12) (actual time=0.024..0.088 rows=59 loops=1)
+   Sort Method: quicksort  Memory: 26kB
+   ->  Bitmap Heap Scan on tickets  (cost=4.54..179.57 rows=51 width=12) (actual time=0.022..0.048 rows=55 loops=1)
          Recheck Cond: ((service_id = 2) AND ((status)::text = 'waiting'::text))
-         Heap Blocks: exact=31
-         ->  Bitmap Index Scan on ix_tickets_waiting  (cost=0.00..4.53 rows=51 width=0) (actual time=0.015..0.015 rows=59 loops=1)
+         Heap Blocks: exact=30
+         ->  Bitmap Index Scan on ix_tickets_waiting  (cost=0.00..4.53 rows=51 width=0) (actual time=0.015..0.016 rows=55 loops=1)
                Index Cond: (service_id = 2)
- Planning Time: 0.555 ms
- Execution Time: 0.151 ms
+ Planning Time: 0.230 ms
+ Execution Time: 0.071 ms
 (10 rows)
 ```
 
 ### Query 2: Today by service (Reports page)
 
+```sql
+EXPLAIN ANALYZE
+WITH today AS (
+    SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' AS starts
+)
+SELECT s.name, COUNT(t.id) AS tickets, COALESCE(SUM(t.pages), 0) AS pages,
+       AVG(t.called_at - t.created_at) AS avg_wait
+FROM services s
+CROSS JOIN today
+LEFT JOIN tickets t
+       ON t.service_id = s.id
+      AND t.created_at >= today.starts
+      AND t.created_at <  today.starts + INTERVAL '1 day'
+GROUP BY s.name
+ORDER BY tickets DESC, s.name;
+```
+
 **Before**
 
 ```
-QUERY PLAN                                                                                                                                                  
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=6399.58..6400.68 rows=440 width=170) (actual time=28.830..30.700 rows=4 loops=1)
+ Sort  (cost=6531.00..6532.10 rows=440 width=170) (actual time=27.456..28.648 rows=4 loops=1)
    Sort Key: (count(t.id)) DESC, s.name
    Sort Method: quicksort  Memory: 25kB
-   ->  GroupAggregate  (cost=6368.16..6380.26 rows=440 width=170) (actual time=28.797..30.676 rows=4 loops=1)
+   ->  GroupAggregate  (cost=6492.00..6511.68 rows=440 width=170) (actual time=27.382..28.638 rows=4 loops=1)
          Group Key: s.name
-         ->  Sort  (cost=6368.16..6369.26 rows=440 width=162) (actual time=28.772..30.644 rows=50 loops=1)
+         ->  Sort  (cost=6492.00..6494.37 rows=945 width=162) (actual time=27.326..28.541 rows=878 loops=1)
                Sort Key: s.name
-               Sort Method: quicksort  Memory: 27kB
-               ->  Hash Right Join  (cost=1019.90..6348.84 rows=440 width=162) (actual time=0.281..30.614 rows=50 loops=1)
+               Sort Method: quicksort  Memory: 69kB
+               ->  Hash Right Join  (cost=1019.90..6445.30 rows=945 width=162) (actual time=0.215..28.375 rows=878 loops=1)
                      Hash Cond: (t.service_id = s.id)
-                     ->  Gather  (cost=1000.00..6328.90 rows=15 width=28) (actual time=0.250..30.560 rows=50 loops=1)
+                     ->  Gather  (cost=1000.00..6422.90 rows=945 width=28) (actual time=0.205..28.244 rows=878 loops=1)
                            Workers Planned: 1
                            Workers Launched: 1
-                           ->  Parallel Seq Scan on tickets t  (cost=0.00..5327.40 rows=9 width=28) (actual time=0.350..27.342 rows=25 loops=2)
+                           ->  Parallel Seq Scan on tickets t  (cost=0.00..5328.40 rows=556 width=28) (actual time=0.133..25.505 rows=439 loops=2)
                                  Filter: ((created_at >= (date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text)) AND (created_at < ((date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text) + '1 day'::interval)))
-                                 Rows Removed by Filter: 90130
-                     ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.016..0.018 rows=4 loops=1)
+                                 Rows Removed by Filter: 89738
+                     ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.006..0.007 rows=4 loops=1)
                            Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                           ->  Seq Scan on services s  (cost=0.00..14.40 rows=440 width=142) (actual time=0.006..0.007 rows=4 loops=1)
- Planning Time: 0.908 ms
- Execution Time: 30.787 ms
+                           ->  Seq Scan on services s  (cost=0.00..14.40 rows=440 width=142) (actual time=0.004..0.005 rows=4 loops=1)
+ Planning Time: 0.902 ms
+ Execution Time: 28.683 ms
 (21 rows)
 ```
 
 **After**
 
 ```
-QUERY PLAN                                                                                                                                                 
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=189.45..190.55 rows=440 width=170) (actual time=0.259..0.261 rows=4 loops=1)
+ Sort  (cost=1374.32..1375.42 rows=440 width=170) (actual time=0.728..0.730 rows=4 loops=1)
    Sort Key: (count(t.id)) DESC, s.name
    Sort Method: quicksort  Memory: 25kB
-   ->  HashAggregate  (cost=164.63..170.13 rows=440 width=170) (actual time=0.232..0.235 rows=4 loops=1)
+   ->  HashAggregate  (cost=1349.50..1355.00 rows=440 width=170) (actual time=0.714..0.717 rows=4 loops=1)
          Group Key: s.name
          Batches: 1  Memory Usage: 37kB
-         ->  Hash Right Join  (cost=24.73..159.13 rows=440 width=162) (actual time=0.043..0.216 rows=50 loops=1)
+         ->  Hash Right Join  (cost=41.41..1338.44 rows=885 width=162) (actual time=0.126..0.587 rows=878 loops=1)
                Hash Cond: (t.service_id = s.id)
-               ->  Bitmap Heap Scan on tickets t  (cost=4.83..139.13 rows=38 width=28) (actual time=0.019..0.181 rows=50 loops=1)
+               ->  Bitmap Heap Scan on tickets t  (cost=21.51..1316.19 rows=885 width=28) (actual time=0.110..0.469 rows=878 loops=1)
                      Recheck Cond: ((created_at >= (date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text)) AND (created_at < ((date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text) + '1 day'::interval)))
-                     Heap Blocks: exact=41
-                     ->  Bitmap Index Scan on ix_tickets_created_at  (cost=0.00..4.82 rows=38 width=0) (actual time=0.012..0.012 rows=50 loops=1)
+                     Heap Blocks: exact=648
+                     ->  Bitmap Index Scan on ix_tickets_created_at  (cost=0.00..21.29 rows=885 width=0) (actual time=0.064..0.064 rows=878 loops=1)
                            Index Cond: ((created_at >= (date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text)) AND (created_at < ((date_trunc('day'::text, (now() AT TIME ZONE 'Asia/Manila'::text)) AT TIME ZONE 'Asia/Manila'::text) + '1 day'::interval)))
-               ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.012..0.012 rows=4 loops=1)
-                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                     ->  Seq Scan on services s  (cost=0.00..14.40 rows=440 width=142) (actual time=0.003..0.004 rows=4 loops=1)
- Planning Time: 0.855 ms
- Execution Time: 0.342 ms
-(18 rows)
-```
-
-### Query 3: Who left, per service, per day, last 7 days (Reports page)
-
-**Before**
-
-```
-QUERY PLAN                                                                      
-------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=5280.23..5291.76 rows=4609 width=158) (actual time=27.518..27.522 rows=32 loops=1)
-   Sort Key: (((t.created_at AT TIME ZONE 'Asia/Manila'::text))::date) DESC, (count(*) FILTER (WHERE ((t.status)::text = 'left'::text))) DESC, s.name
-   Sort Method: quicksort  Memory: 27kB
-   ->  HashAggregate  (cost=4803.90..4999.77 rows=4609 width=158) (actual time=27.437..27.487 rows=32 loops=1)
-         Group Key: ((t.created_at AT TIME ZONE 'Asia/Manila'::text))::date, s.name
-         Filter: (count(*) FILTER (WHERE ((t.status)::text = 'left'::text)) > 0)
-         Batches: 1  Memory Usage: 409kB
-         ->  Hash Join  (cost=19.90..4631.08 rows=13826 width=148) (actual time=0.113..25.344 rows=14051 loops=1)
-               Hash Cond: (t.service_id = s.id)
-               ->  Seq Scan on tickets t  (cost=0.00..4505.41 rows=13826 width=18) (actual time=0.007..21.244 rows=14051 loops=1)
-                     Filter: (created_at >= (now() - '7 days'::interval))
-                     Rows Removed by Filter: 166258
-               ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.008..0.009 rows=4 loops=1)
-                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                     ->  Seq Scan on services s  (cost=0.00..14.40 rows=440 width=142) (actual time=0.002..0.002 rows=4 loops=1)
- Planning Time: 0.912 ms
- Execution Time: 27.778 ms
-(17 rows)
-```
-
-**After**
-
-```
-QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=2679.17..2691.15 rows=4790 width=158) (actual time=10.616..10.620 rows=32 loops=1)
-   Sort Key: (((t.created_at AT TIME ZONE 'Asia/Manila'::text))::date) DESC, (count(*) FILTER (WHERE ((t.status)::text = 'left'::text))) DESC, s.name
-   Sort Method: quicksort  Memory: 27kB
-   ->  HashAggregate  (cost=2182.78..2386.36 rows=4790 width=158) (actual time=10.538..10.580 rows=32 loops=1)
-         Group Key: ((t.created_at AT TIME ZONE 'Asia/Manila'::text))::date, s.name
-         Filter: (count(*) FILTER (WHERE ((t.status)::text = 'left'::text)) > 0)
-         Batches: 1  Memory Usage: 409kB
-         ->  Hash Join  (cost=291.70..2003.14 rows=14371 width=148) (actual time=0.993..8.755 rows=14051 loops=1)
-               Hash Cond: (t.service_id = s.id)
-               ->  Bitmap Heap Scan on tickets t  (cost=271.80..1873.29 rows=14371 width=18) (actual time=0.846..4.580 rows=14051 loops=1)
-                     Recheck Cond: (created_at >= (now() - '7 days'::interval))
-                     Heap Blocks: exact=1349
-                     ->  Bitmap Index Scan on ix_tickets_created_at  (cost=0.00..268.21 rows=14371 width=0) (actual time=0.725..0.726 rows=14051 loops=1)
-                           Index Cond: (created_at >= (now() - '7 days'::interval))
-               ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.014..0.015 rows=4 loops=1)
+               ->  Hash  (cost=14.40..14.40 rows=440 width=142) (actual time=0.010..0.010 rows=4 loops=1)
                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
                      ->  Seq Scan on services s  (cost=0.00..14.40 rows=440 width=142) (actual time=0.005..0.005 rows=4 loops=1)
- Planning Time: 0.589 ms
- Execution Time: 10.856 ms
-(19 rows)
+ Planning Time: 0.289 ms
+ Execution Time: 0.774 ms
+(18 rows)
 ```
 
 ## 4. What changed
 
 | Query | Before | After | Plan change |
 | --- | --- | --- | --- |
-| 1. Waiting line for one service | 0.143 ms | 0.151 ms | Bitmap scan on `uq_tickets_one_active` plus a Filter, became a Bitmap scan on `ix_tickets_waiting` with no Filter |
-| 2. Today by service | 30.787 ms | 0.342 ms | **Parallel Seq Scan** over all 180,000 rows, became a **Bitmap Index Scan on `ix_tickets_created_at`** that reads only today's 50 rows (about 90 times faster) |
-| 3. Left per service, last 7 days | 27.778 ms | 10.856 ms | **Seq Scan** that threw away 166,258 rows, became a **Bitmap Index Scan on `ix_tickets_created_at`** (about 2.5 times faster) |
+| 1. Waiting line for one service | 0.091 ms | 0.071 ms | Bitmap Index Scan on `uq_tickets_one_active` plus a `Filter` on status, became a Bitmap Index Scan on `ix_tickets_waiting` with no `Filter` |
+| 2. Today by service | 28.683 ms | 0.774 ms | **Parallel Seq Scan** that read the whole table and threw away about 179,500 rows (89,738 per worker), became a **Bitmap Index Scan on `ix_tickets_created_at`** that reads only today's 878 rows: about **37 times faster** |
 
-**Query 1 surprised me.** I expected a `Seq Scan` before, but the plan already used an index: my Week 4 partial UNIQUE index `uq_tickets_one_active` covers `status IN ('waiting', 'called')` and includes `service_id`, so PostgreSQL could use it for the waiting line, then filter out the called rows. With `ix_tickets_waiting`, the plan uses the new index and needs no `Filter` step, but with only 59 waiting rows for this service both plans take about 0.15 ms, so this index matters more for keeping the line fast as more students use the app than for today's data. The waiting line stays small because served tickets leave the partial index.
+**Query 2 shows the real gain.** Without an index on `created_at`, every date range on the Reports page read all 180,000 tickets. The index lets PostgreSQL jump straight to today's tickets. It can only do that because I wrote "today" as a range (`created_at >= Manila midnight AND created_at < the next midnight`). The handout's version, `(created_at AT TIME ZONE 'Asia/Manila')::date = today`, gives the same rows, but PostgreSQL cannot use a plain index on `created_at` to match an expression on it.
 
-**Query 2 and 3 show the real gain.** Without an index on `created_at`, every date range on the Reports page read the whole table. Query 2 only uses the index because I wrote "today" as a range (`created_at >= Manila midnight AND created_at < the next midnight`). The Week 5 version, `(created_at AT TIME ZONE 'Asia/Manila')::date = today`, gives the same rows, but PostgreSQL cannot use a plain index on `created_at` to match an expression on it.
+**Query 1 surprised me.** I expected a `Seq Scan` before, but the plan already used an index: my Week 4 partial UNIQUE index `uq_tickets_one_active` covers `status IN ('waiting', 'called')` and includes `service_id`, so PostgreSQL used it, then filtered out the called rows. After the migration it uses `ix_tickets_waiting` instead, which holds only waiting rows, so the `Filter` step is gone. With only 55 waiting tickets for this service, both take under 0.1 ms; the gain is small today, and the index keeps the line query fast as the shop gets busier.
 
-Indexes are not free: each one takes disk space and makes every `INSERT` and `UPDATE` of a ticket a little slower. KopyaQ writes a ticket a few times (join, call, serve) and reads the line every 10 seconds per student, so these three are worth it. I did not index `status` alone or `pages`, because no query searches by them.
+Indexes are not free: each one takes disk space and makes every `INSERT` and `UPDATE` of a ticket a little slower. KopyaQ writes a ticket a few times (join, call, serve) but reads the line every 10 seconds for every student waiting, so these three are worth it. I did not index `status` alone or `pages`, because no query searches by them.
 
 ## 5. Reset
 
-After measuring, the development database is rebuilt from the migrations, so the 200,000 practice tickets are gone:
+After measuring, I rebuilt the development database from the migrations, so the 180,349 practice tickets are gone:
 
 ```
 docker compose down -v
@@ -219,4 +176,4 @@ flask --app app db upgrade
 flask --app app seed
 ```
 
-The rebuild runs all four migrations from scratch (`e89b33bd3d94`, `3676f85c20fd`, `b5f908e4e264`, `fa0e6409cdbf`), and `\di` lists `ix_tickets_created_at`, `ix_tickets_user_id` and `ix_tickets_waiting`.
+The rebuild runs all four migrations from scratch (`e89b33bd3d94`, `3676f85c20fd`, `b5f908e4e264`, `fa0e6409cdbf`).
