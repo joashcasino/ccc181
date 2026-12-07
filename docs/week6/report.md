@@ -9,8 +9,8 @@
 | **Name** | Joash Casino |
 | **Student ID** | <student ID> |
 | **Section** | <section> |
-| **Date** | <date> |
-| **Pull request** | <link to the Week 6 pull request> |
+| **Date** | December 7, 2026 |
+| **Pull request** | [#13](https://github.com/joashcasino/ccc181/pull/13) |
 
 ## 2. Plan
 

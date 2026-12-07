@@ -35,7 +35,7 @@
   Three layers: `validate_ticket()` in the API (and the same checks in the web route), the allowed status changes in `NEXT`, and the database's own CHECK, NOT NULL, UNIQUE and foreign key constraints. Postman can skip my HTML form, but it cannot skip the server.
 
 - **Process: Show the issue, branch and pull request for this feature.**
-  Issue #<issue> *Week 6: queries, reports and REST API*, branch `feature/week6-api`, one commit per checkpoint, pull request #<pr> merged into `main`, tag `week6`.
+  Issue #<issue> *Week 6: queries, reports and REST API*, branch `feature/week6-api`, one commit per checkpoint, pull request #13 merged into `main`, tag `week6`.
 
 ## Rehearsal
 
